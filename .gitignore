@@ -1,0 +1,12 @@
+node_modules/
+**/dist/
+test-results/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*.tmp
+*.temp
+*~

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ASCII Cube SVG Generator</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <h1>Image -> ASCII Cube SVG</h1>
+        <p class="subtitle">Cube rotates at constant speed. Upload an image to generate.</p>
+
+        <label>
+          Image
+          <input id="imageInput" type="file" accept="image/*" />
+        </label>
+
+        <div class="chip-row" id="statusChips" aria-live="polite"></div>
+
+        <div class="actions">
+          <button id="generateBtn" type="button">Generate</button>
+          <a id="downloadBtn" href="#" download="portrait-ascii.svg" style="display: none;">Download SVG</a>
+          <a id="downloadGifBtn" href="#" download="portrait-ascii.gif" style="display: none;">Download GIF</a>
+        </div>
+
+        <p id="status">Upload an image to begin.</p>
+        <pre id="meta"></pre>
+      </section>
+
+      <section class="preview">
+        <h2>Preview</h2>
+        <iframe id="previewFrame" title="SVG Preview"></iframe>
+        <h3>Raw SVG (Export)</h3>
+        <textarea id="svgOutput" spellcheck="false"></textarea>
+        <h3>Raw SVG (Preview)</h3>
+        <textarea id="previewSvgOutput" spellcheck="false"></textarea>
+        <h3>README Markdown (GIF)</h3>
+        <div class="snippet-actions">
+          <textarea id="readmeSnippet" spellcheck="false" readonly></textarea>
+          <button id="copyReadmeSnippetBtn" type="button" disabled>Copy Snippet</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
