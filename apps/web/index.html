@@ -17,6 +17,50 @@
           <input id="imageInput" type="file" accept="image/*" />
         </label>
 
+        <div class="control-row">
+          <label>
+            Shape
+            <select id="shapeType">
+              <option value="cube" selected>Cube (6 faces)</option>
+              <option value="tetrahedron">Tetrahedron (4 faces)</option>
+              <option value="octahedron">Octahedron (8 faces)</option>
+              <option value="dodecahedron">Dodecahedron (12 faces)</option>
+              <option value="icosahedron">Icosahedron (20 faces)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="preset-row" id="presetRow">
+          <button class="preset-btn" data-preset="default">Default</button>
+          <button class="preset-btn" data-preset="slow-rotate">Slow</button>
+          <button class="preset-btn" data-preset="fast-spin">Fast</button>
+          <button class="preset-btn" data-preset="wobble">Wobble</button>
+          <button class="preset-btn" data-preset="tumble">Tumble</button>
+          <button class="preset-btn" data-preset="gentle-yaw">Yaw</button>
+          <button class="preset-btn" data-preset="barrel-roll">Roll</button>
+          <button class="preset-btn" data-preset="orbit">Orbit</button>
+        </div>
+
+        <div class="control-group">
+          <h2 class="section-title">Animation Equalizer</h2>
+          <div class="control-row">
+            <label>Speed X <span class="badge" id="speedXBadge">1.0</span></label>
+            <input id="speedX" type="range" min="-2" max="2" step="0.1" value="1" />
+          </div>
+          <div class="control-row">
+            <label>Speed Y <span class="badge" id="speedYBadge">1.0</span></label>
+            <input id="speedY" type="range" min="-2" max="2" step="0.1" value="1" />
+          </div>
+          <div class="control-row">
+            <label>Speed Z <span class="badge" id="speedZBadge">0.0</span></label>
+            <input id="speedZ" type="range" min="-2" max="2" step="0.1" value="0" />
+          </div>
+          <div class="control-row">
+            <label>Duration <span class="badge" id="eqDurationBadge">6.0s</span></label>
+            <input id="eqDuration" type="range" min="2" max="15" step="0.5" value="6" />
+          </div>
+        </div>
+
         <div class="chip-row" id="statusChips" aria-live="polite"></div>
 
         <div class="actions">
@@ -27,6 +71,15 @@
 
         <p id="status">Upload an image to begin.</p>
         <pre id="meta"></pre>
+
+        <details id="diagnosticsPanel">
+          <summary>Diagnostics</summary>
+          <div class="diagnostics-body">
+            <pre id="diagnosticsContent">No render data yet.</pre>
+            <div id="diagnosticsWarnings"></div>
+            <div id="diagnosticsChecks"></div>
+          </div>
+        </details>
       </section>
 
       <section class="preview">

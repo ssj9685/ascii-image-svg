@@ -1,5 +1,5 @@
 import './styles.css';
-import { convertToAscii, type PortraitConfig } from '@core';
+import { convertToAscii, type PortraitConfig, type ShapeType, type VerificationCheck, PerfMonitor, getAnimationPreset, ANIMATION_PRESETS } from '@core';
 import { buildReadmeSnippet, generateGifFromAnimatedSvg } from './gif-export';
 
 const DEBOUNCE_MS = 160;
@@ -20,6 +20,22 @@ const copyReadmeSnippetBtn = document.getElementById('copyReadmeSnippetBtn') as 
 const status = document.getElementById('status') as HTMLParagraphElement;
 const meta = document.getElementById('meta') as HTMLPreElement;
 const statusChips = document.getElementById('statusChips') as HTMLDivElement;
+const shapeTypeSelect = document.getElementById('shapeType') as HTMLSelectElement;
+const diagnosticsContent = document.getElementById('diagnosticsContent') as HTMLPreElement;
+const diagnosticsWarnings = document.getElementById('diagnosticsWarnings') as HTMLDivElement;
+const diagnosticsChecks = document.getElementById('diagnosticsChecks') as HTMLDivElement;
+
+// Equalizer sliders
+const speedXSlider = document.getElementById('speedX') as HTMLInputElement;
+const speedYSlider = document.getElementById('speedY') as HTMLInputElement;
+const speedZSlider = document.getElementById('speedZ') as HTMLInputElement;
+const eqDurationSlider = document.getElementById('eqDuration') as HTMLInputElement;
+const speedXBadge = document.getElementById('speedXBadge') as HTMLSpanElement;
+const speedYBadge = document.getElementById('speedYBadge') as HTMLSpanElement;
+const speedZBadge = document.getElementById('speedZBadge') as HTMLSpanElement;
+const eqDurationBadge = document.getElementById('eqDurationBadge') as HTMLSpanElement;
+
+const perfMonitor = new PerfMonitor();
 
 let currentImage: HTMLImageElement | null = null;
 let objectUrl: string | null = null;
@@ -92,50 +108,104 @@ const handleRenderError = (error: unknown) => {
   clearPreviewOutput();
 };
 
+const updateBadges = () => {
+  speedXBadge.textContent = parseFloat(speedXSlider.value).toFixed(1);
+  speedYBadge.textContent = parseFloat(speedYSlider.value).toFixed(1);
+  speedZBadge.textContent = parseFloat(speedZSlider.value).toFixed(1);
+  eqDurationBadge.textContent = `${parseFloat(eqDurationSlider.value).toFixed(1)}s`;
+};
+
 const updateStatusChips = () => {
+  const shape = shapeTypeSelect.value || 'cube';
+  const sx = parseFloat(speedXSlider.value);
+  const sy = parseFloat(speedYSlider.value);
+  const sz = parseFloat(speedZSlider.value);
   const items = [
-    'mode: cube(6)',
-    'rotation: constant-speed',
-    'sx: 1 sy: 1 sz: 0'
+    `shape: ${shape}`,
+    `sx: ${sx} sy: ${sy} sz: ${sz}`
   ];
   statusChips.innerHTML = items.map((item) => `<span class="chip">${item}</span>`).join('');
 };
 
-const buildConfig = (): PortraitConfig => ({
-  width: 900,
-  height: 300,
-  durationSec: 6,
-  direction: 'cw',
-  axis: 'xy',
-  globalRotationEnabled: true,
-  globalRotationSpeedX: 1,
-  globalRotationSpeedY: 1,
-  globalRotationSpeedZ: 0,
-  polyhedronFaces: 6,
-  polyhedronFrameCount: 72,
-  globalRotationAxis: 'z',
-  globalRotationDirection: 'cw',
-  globalRotationDurationSec: 6,
-  globalRotationMotion: 'continuous',
-  globalRotationPolyhedronFaces: 6,
-  charSet: ' .,:;-=+*#%@',
-  charSetDensity: 'fine',
-  cols: 100,
-  noiseStrength: 0.1,
-  morphBlendMs: 1500,
-  perspective: 1.2,
-  loop: 'indefinite',
-  grayscaleMode: 'luminosity',
-  invert: true,
-  gamma: 0.92,
-  contrast: 1.34,
-  edgeWeight: 0.62,
-  blurRadius: 0.45,
-  charDensityBias: 0.06,
-  compact: true,
-  aspectPreserveMode: 'source',
-  qualityPreset: 'face'
-});
+const updateDiagnostics = (metrics: { renderDurationMs: number; svgSizeBytes: number; svgElementCount: number; gridCols: number; gridRows: number; warnings: string[] }) => {
+  diagnosticsContent.textContent = [
+    `render: ${metrics.renderDurationMs}ms`,
+    `svgSize: ${(metrics.svgSizeBytes / 1024).toFixed(1)}KB`,
+    `elements: ${metrics.svgElementCount}`,
+    `grid: ${metrics.gridCols}x${metrics.gridRows}`
+  ].join('\n');
+
+  if (metrics.warnings.length) {
+    diagnosticsWarnings.innerHTML = metrics.warnings
+      .map(w => `<div class="diagnostics-warning">${w}</div>`)
+      .join('');
+  } else {
+    diagnosticsWarnings.innerHTML = '';
+  }
+};
+
+const displayVerificationChecks = (checks: VerificationCheck[]) => {
+  if (!checks.length) {
+    diagnosticsChecks.innerHTML = '';
+    return;
+  }
+  diagnosticsChecks.innerHTML = checks
+    .map(c => `<div class="diagnostics-check ${c.passed ? 'pass' : 'fail'}">${c.passed ? '\u2713' : '\u2717'} ${c.check}: ${c.detail}</div>`)
+    .join('');
+};
+
+const setSliderValues = (sx: number, sy: number, sz: number, dur: number) => {
+  speedXSlider.value = String(sx);
+  speedYSlider.value = String(sy);
+  speedZSlider.value = String(sz);
+  eqDurationSlider.value = String(dur);
+  updateBadges();
+};
+
+const buildConfig = (): PortraitConfig => {
+  const selectedShape = (shapeTypeSelect.value || 'cube') as ShapeType;
+  const sx = parseFloat(speedXSlider.value) || 0;
+  const sy = parseFloat(speedYSlider.value) || 0;
+  const sz = parseFloat(speedZSlider.value) || 0;
+  const dur = parseFloat(eqDurationSlider.value) || 6;
+
+  return {
+    width: 900,
+    height: 300,
+    durationSec: dur,
+    direction: 'cw',
+    axis: 'xy',
+    globalRotationEnabled: true,
+    globalRotationSpeedX: sx,
+    globalRotationSpeedY: sy,
+    globalRotationSpeedZ: sz,
+    polyhedronFaces: 6,
+    polyhedronFrameCount: 72,
+    globalRotationAxis: 'z',
+    globalRotationDirection: 'cw',
+    globalRotationDurationSec: dur,
+    globalRotationMotion: 'continuous',
+    globalRotationPolyhedronFaces: 6,
+    charSet: ' .,:;-=+*#%@',
+    charSetDensity: 'fine',
+    cols: 100,
+    noiseStrength: 0.1,
+    morphBlendMs: 1500,
+    perspective: 1.2,
+    loop: 'indefinite',
+    grayscaleMode: 'luminosity',
+    invert: true,
+    gamma: 0.92,
+    contrast: 1.34,
+    edgeWeight: 0.62,
+    blurRadius: 0.45,
+    charDensityBias: 0.06,
+    compact: true,
+    aspectPreserveMode: 'source',
+    qualityPreset: 'face',
+    shapeType: selectedShape
+  };
+};
 
 const render = async () => {
   const requestId = ++renderRequestId;
@@ -148,9 +218,21 @@ const render = async () => {
 
   showStatus('Generating SVG...');
   generateBtn.disabled = true;
+  console.info('[ascii-image-svg] render start', { requestId });
+
+  const session = perfMonitor.startRender();
 
   try {
     const config = buildConfig();
+    console.info('[ascii-image-svg] config snapshot', {
+      shape: config.shapeType,
+      speedX: config.globalRotationSpeedX,
+      speedY: config.globalRotationSpeedY,
+      speedZ: config.globalRotationSpeedZ,
+      width: config.width,
+      height: config.height
+    });
+
     const result = await convertToAscii({
       imageBitmap: currentImage,
       config
@@ -163,6 +245,20 @@ const render = async () => {
       return;
     }
 
+    const metrics = session.complete(result);
+    console.info('[ascii-image-svg] render complete', {
+      requestId,
+      durationMs: metrics.renderDurationMs,
+      svgSizeKB: (metrics.svgSizeBytes / 1024).toFixed(1),
+      elements: metrics.svgElementCount
+    });
+    updateDiagnostics(metrics);
+
+    // Display verification checks
+    if (result.metadata.verificationChecks) {
+      displayVerificationChecks(result.metadata.verificationChecks);
+    }
+
     svgOutput.value = result.svg;
     previewSvgOutput.value = result.svg;
     renderPreview(result.svg, requestId);
@@ -172,11 +268,10 @@ const render = async () => {
       `cols=${result.metadata.cols}`,
       `rows=${result.metadata.rows}`,
       `avg=${result.metadata.avgBrightness.toFixed(1)}`,
-      `mode=${result.metadata.shapeMode ?? 'cube'}(6)`,
-      `rotation=constant-speed`,
-      `visibleFaces≈${result.metadata.visibleFaceCountAvg?.toFixed(2) ?? 'n/a'}`,
+      `shape=${result.metadata.shapeType ?? result.metadata.shapeMode ?? 'cube'}`,
+      `visibleFaces\u2248${result.metadata.visibleFaceCountAvg?.toFixed(2) ?? 'n/a'}`,
       `frameCount=${result.metadata.polyhedronFrameCount ?? 'n/a'}`,
-      `sx=1 sy=1 sz=0`
+      `render=${metrics.renderDurationMs}ms`
     ].join('\n');
 
     const svgBlob = new Blob([result.svg], { type: 'image/svg+xml' });
@@ -282,6 +377,34 @@ generateBtn.addEventListener('click', () => {
   void render();
 });
 
+shapeTypeSelect.addEventListener('change', () => {
+  updateStatusChips();
+  scheduleRender();
+});
+
+// Equalizer slider listeners
+for (const slider of [speedXSlider, speedYSlider, speedZSlider, eqDurationSlider]) {
+  slider.addEventListener('input', () => {
+    updateBadges();
+    updateStatusChips();
+    scheduleRender();
+  });
+}
+
+// Preset button listeners
+document.getElementById('presetRow')?.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest('.preset-btn') as HTMLButtonElement | null;
+  if (!btn) return;
+  const presetName = btn.getAttribute('data-preset');
+  if (!presetName) return;
+  const preset = getAnimationPreset(presetName);
+  if (preset) {
+    setSliderValues(preset.speedX, preset.speedY, preset.speedZ, preset.durationSec);
+    updateStatusChips();
+    scheduleRender();
+  }
+});
+
 copyReadmeSnippetBtn.addEventListener('click', async () => {
   const snippet = readmeSnippetOutput.value.trim();
   if (!snippet) return;
@@ -298,6 +421,24 @@ const showDefaultGuide = () => {
   if (!currentImage) showStatus('Upload an image to start.');
 };
 
+// Unit 5: Global error boundary
+window.addEventListener('error', (event) => {
+  console.error('[ascii-image-svg] uncaught error:', {
+    message: event.message,
+    filename: event.filename,
+    lineno: event.lineno,
+    colno: event.colno,
+    error: event.error
+  });
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('[ascii-image-svg] unhandled rejection:', {
+    reason: event.reason
+  });
+});
+
+updateBadges();
 updateStatusChips();
 showDefaultGuide();
 
