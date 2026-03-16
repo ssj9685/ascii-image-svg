@@ -1,4 +1,5 @@
-import { PortraitConfig, PoseLayers } from './types';
+import { PortraitConfig, PoseLayers, ShapeType, VerificationCheck } from './types';
+import { getShapeDefinition, type ShapeDefinition } from './shapes';
 
 const toFixed = (value: number, digits = 3): string =>
   Number.isFinite(value) ? value.toFixed(digits) : '0';
@@ -1088,7 +1089,186 @@ const renderPolyhedron = (
   return output;
 };
 
-export function toSvg(layers: PoseLayers, config: PortraitConfig): string {
+const buildShapeFaceSample = (
+  config: PortraitConfig,
+  width: number,
+  height: number,
+  faceWidth: number,
+  faceHeight: number,
+  shape: ShapeDefinition,
+  faceIndex: number,
+  phase: number
+): { matrix: string; depth: number; opacity: number } => {
+  const speedX = config.globalRotationSpeedX ?? 0;
+  const speedY = config.globalRotationSpeedY ?? 1;
+  const speedZ = config.globalRotationSpeedZ ?? 0;
+  const ax = TWO_PI * speedX * phase;
+  const ay = TWO_PI * speedY * phase;
+  const az = TWO_PI * speedZ * phase;
+  const rot = buildEulerMatrix(ax, ay, az);
+  const face = shape.faces[faceIndex];
+
+  // Normalize shape so its max vertex distance matches cube convention
+  const maxDist = Math.max(...shape.vertices.map(vtx => Math.hypot(vtx.x, vtx.y, vtx.z)));
+  const normalizedRadius = CUBE_RADIUS / (maxDist || 1);
+
+  const rotatedNormal = rotateVec(rot, face.normal);
+  const rotatedCenter = scaleVec(rotateVec(rot, face.center), normalizedRadius);
+
+  const lift = clamp(config.perspective, 0.2, 3);
+  const cameraZ = CAMERA_BASE + (1.1 - lift) * 0.5;
+  const focal = Math.min(width, height) * FOCAL_SCALE;
+  const cx = width / 2;
+  const cy = height / 2;
+
+  // Compute 4 bounding-quad corners from face basis vectors
+  const fRadius = face.radius;
+  const c0 = addVec(addVec(face.center, scaleVec(face.u, -fRadius)), scaleVec(face.v, -fRadius));
+  const c1 = addVec(addVec(face.center, scaleVec(face.u, fRadius)), scaleVec(face.v, -fRadius));
+  const c2 = addVec(addVec(face.center, scaleVec(face.u, fRadius)), scaleVec(face.v, fRadius));
+  const c3 = addVec(addVec(face.center, scaleVec(face.u, -fRadius)), scaleVec(face.v, fRadius));
+
+  // Rotate and scale to world space
+  const w0 = scaleVec(rotateVec(rot, c0), normalizedRadius);
+  const w1 = scaleVec(rotateVec(rot, c1), normalizedRadius);
+  const w2 = scaleVec(rotateVec(rot, c2), normalizedRadius);
+  const w3 = scaleVec(rotateVec(rot, c3), normalizedRadius);
+
+  // Project to screen
+  const p0 = projectPoint(w0, cx, cy, focal, cameraZ);
+  const p1 = projectPoint(w1, cx, cy, focal, cameraZ);
+  const p2 = projectPoint(w2, cx, cy, focal, cameraZ);
+  const p3 = projectPoint(w3, cx, cy, focal, cameraZ);
+
+  // 4-corner least-squares affine (matches cube approach)
+  const fW = Math.max(1, faceWidth);
+  const fH = Math.max(1, faceHeight);
+  const a = ((p1.x + p2.x) - (p0.x + p3.x)) / (2 * fW);
+  const b = ((p1.y + p2.y) - (p0.y + p3.y)) / (2 * fW);
+  const c_val = ((p2.x + p3.x) - (p0.x + p1.x)) / (2 * fH);
+  const d = ((p2.y + p3.y) - (p0.y + p1.y)) / (2 * fH);
+  const e = (p0.x + p1.x + p2.x + p3.x) / 4;
+  const f = (p0.y + p1.y + p2.y + p3.y) / 4;
+
+  const cutoff = -0.1;
+  const visibleFactor = clamp((rotatedNormal.z - cutoff) / (1 - cutoff), 0, 1);
+  const depthNorm = clamp((rotatedCenter.z + normalizedRadius) / (2 * normalizedRadius), 0, 1);
+  const opacity = clamp(
+    FACE_FAR_OPACITY + visibleFactor * 0.68 + depthNorm * 0.05,
+    FACE_FAR_OPACITY,
+    FACE_NEAR_OPACITY
+  );
+
+  return {
+    matrix: `${toFixed(a, 4)} ${toFixed(b, 4)} ${toFixed(c_val, 4)} ${toFixed(d, 4)} ${toFixed(e, 2)} ${toFixed(f, 2)}`,
+    depth: rotatedCenter.z,
+    opacity
+  };
+};
+
+const buildShapeWireframePathFromAngles = (
+  config: PortraitConfig,
+  width: number,
+  height: number,
+  shape: ShapeDefinition,
+  ax: number,
+  ay: number,
+  az: number
+): string => {
+  const rot = buildEulerMatrix(ax, ay, az);
+  const lift = clamp(config.perspective, 0.2, 3);
+  const cameraZ = CAMERA_BASE + (1.1 - lift) * 0.5;
+  const focal = Math.min(width, height) * FOCAL_SCALE;
+  const maxDist = Math.max(...shape.vertices.map(vtx => Math.hypot(vtx.x, vtx.y, vtx.z)));
+  const normalizedRadius = CUBE_RADIUS / (maxDist || 1);
+
+  const projected = shape.vertices.map((vertex) =>
+    projectPoint(scaleVec(rotateVec(rot, vertex), normalizedRadius), width / 2, height / 2, focal, cameraZ)
+  );
+
+  const commands: string[] = [];
+  for (const [from, to] of shape.edges) {
+    const p1 = projected[from];
+    const p2 = projected[to];
+    commands.push(`M ${toFixed(p1.x, 3)} ${toFixed(p1.y, 3)} L ${toFixed(p2.x, 3)} ${toFixed(p2.y, 3)}`);
+  }
+  return commands.join(' ');
+};
+
+const renderShape = (
+  config: PortraitConfig,
+  width: number,
+  height: number,
+  duration: string,
+  repeat: string,
+  frameCount: number,
+  faceWidth: number,
+  faceHeight: number,
+  shape: ShapeDefinition
+): string => {
+  const keyTimes = buildUniformKeyTimes(frameCount);
+  const faceCount = shape.faces.length;
+
+  if (!config.globalRotationEnabled) {
+    return `\n      <g data-shape="${shape.type}">\n        <use href="#ascii-face" xlink:href="#ascii-face" />\n      </g>`;
+  }
+
+  let output = `\n      <g data-shape="${shape.type}" data-face-count="${faceCount}">`;
+  for (let faceIndex = 0; faceIndex < faceCount; faceIndex += 1) {
+    const matrixValues: string[] = [];
+    const opacityValues: string[] = [];
+
+    for (let idx = 0; idx <= frameCount; idx += 1) {
+      const phase = idx === frameCount ? 0 : idx / frameCount;
+      const sample = buildShapeFaceSample(config, width, height, faceWidth, faceHeight, shape, faceIndex, phase);
+      matrixValues.push(sample.matrix);
+      opacityValues.push(toFixed(sample.opacity, 3));
+    }
+
+    const transformComponents = buildTransformComponentSeries(matrixValues.join(';'));
+    const firstOpacity = firstSeriesValue(opacityValues.join(';'), toFixed(FACE_FAR_OPACITY, 3));
+    output += `
+        <g data-shape-face="${faceIndex}" opacity="${firstOpacity}">
+          <animate attributeName="opacity" dur="${duration}" repeatCount="${repeat}" values="${opacityValues.join(';')}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+          <g transform="translate(${transformComponents.firstTranslate})">
+            <animateTransform attributeName="transform" type="translate" dur="${duration}" repeatCount="${repeat}" values="${transformComponents.translateValues}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+            <g transform="rotate(${transformComponents.firstRotate})">
+              <animateTransform attributeName="transform" type="rotate" dur="${duration}" repeatCount="${repeat}" values="${transformComponents.rotateValues}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+              <g transform="scale(${transformComponents.firstScale})">
+                <animateTransform attributeName="transform" type="scale" dur="${duration}" repeatCount="${repeat}" values="${transformComponents.scaleValues}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+                <g transform="skewX(${transformComponents.firstSkew})">
+                  <animateTransform attributeName="transform" type="skewX" dur="${duration}" repeatCount="${repeat}" values="${transformComponents.skewValues}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+                  <use href="#ascii-face" xlink:href="#ascii-face" />
+                  <rect x="${toFixed(-faceWidth / 2, 2)}" y="${toFixed(-faceHeight / 2, 2)}" width="${toFixed(faceWidth, 2)}" height="${toFixed(faceHeight, 2)}" fill="none" stroke="#fff" stroke-opacity="${toFixed(FACE_WIREFRAME_STROKE_OPACITY, 3)}" stroke-width="${toFixed(FACE_WIREFRAME_STROKE_WIDTH, 2)}" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>`;
+  }
+
+  // Wireframe edges
+  const speedX = config.globalRotationSpeedX ?? 0;
+  const speedY = config.globalRotationSpeedY ?? 0;
+  const speedZ = config.globalRotationSpeedZ ?? 0;
+  const wireframeValues: string[] = [];
+  for (let idx = 0; idx <= frameCount; idx += 1) {
+    const phase = idx === frameCount ? 0 : idx / frameCount;
+    const ax = TWO_PI * speedX * phase;
+    const ay = TWO_PI * speedY * phase;
+    const az = TWO_PI * speedZ * phase;
+    wireframeValues.push(buildShapeWireframePathFromAngles(config, width, height, shape, ax, ay, az));
+  }
+  const firstWireframe = wireframeValues[0] ?? '';
+  output += `
+        <path data-shape-wireframe="animated" d="${firstWireframe}" fill="none" stroke="#fff" stroke-opacity="${toFixed(FACE_WIREFRAME_STROKE_OPACITY, 3)}" stroke-width="${toFixed(FACE_WIREFRAME_STROKE_WIDTH, 2)}">
+          <animate attributeName="d" dur="${duration}" repeatCount="${repeat}" values="${wireframeValues.join(';')}" keyTimes="${keyTimes}" calcMode="linear" fill="freeze" />
+        </path>`;
+  output += '\n      </g>';
+  return output;
+};
+
+export function toSvg(layers: PoseLayers, config: PortraitConfig): { svg: string; checks: VerificationCheck[] } {
   const width = config.width;
   const height = config.height;
   const layout = computeGridLayout(layers, config);
@@ -1101,10 +1281,19 @@ export function toSvg(layers: PoseLayers, config: PortraitConfig): string {
   const faceHeight = layout.rowStep * Math.max(1, layers.rows);
   const faceContent = renderAsciiFaceContent(layers, layout);
 
-  const facesContent =
-    faces === 6
-      ? renderCube(config, width, height, duration, repeat, frameCount, faceWidth, faceHeight)
-      : renderPolyhedron(config, width, height, duration, repeat, frameCount, faces);
+  const shapeType = config.shapeType;
+  let facesContent: string;
+  let expectedFaceCount = faces;
+  if (shapeType && shapeType !== 'cube') {
+    const shape = getShapeDefinition(shapeType);
+    expectedFaceCount = shape.faces.length;
+    facesContent = renderShape(config, width, height, duration, repeat, frameCount, faceWidth, faceHeight, shape);
+  } else if (faces === 6) {
+    expectedFaceCount = 6;
+    facesContent = renderCube(config, width, height, duration, repeat, frameCount, faceWidth, faceHeight);
+  } else {
+    facesContent = renderPolyhedron(config, width, height, duration, repeat, frameCount, faces);
+  }
 
   const aspectTransform = layout.aspectCorrection !== 1 && config.aspectPreserveMode === 'source'
     ? ` transform="scale(${toFixed(layout.aspectCorrection, 3)} 1)"`
@@ -1120,7 +1309,28 @@ export function toSvg(layers: PoseLayers, config: PortraitConfig): string {
     `    </defs>${facesContent}`,
     `  </g>`,
     `</svg>`
-  ];
+  ].join('\n');
 
-  return svg.join('\n');
+  // Self-verification checks
+  const checks: VerificationCheck[] = [];
+  const faceMarkerCount = (svg.match(/data-cube-face="|data-shape-face="/g) ?? []).length;
+  const hasDefs = svg.includes('<defs>');
+  const hasShapeGroup = svg.includes('data-shape="');
+  checks.push({
+    check: 'face-count',
+    passed: faceMarkerCount >= expectedFaceCount,
+    detail: `expected=${expectedFaceCount} actual=${faceMarkerCount}`
+  });
+  checks.push({
+    check: 'svg-defs',
+    passed: hasDefs,
+    detail: hasDefs ? 'defs present' : 'defs missing'
+  });
+  checks.push({
+    check: 'shape-group',
+    passed: hasShapeGroup,
+    detail: hasShapeGroup ? 'shape group present' : 'shape group missing'
+  });
+
+  return { svg, checks };
 }

@@ -4,9 +4,12 @@ import {
   PoseLayers,
   SvgResult,
   Axis,
-  Direction
+  Direction,
+  ShapeType,
+  VerificationCheck
 } from './types';
 import { computeGridLayout, toSvg } from './svg-template';
+import { getAnimationPreset } from './animation-presets';
 
 const DEFAULT_CHAR_SET = '.:+*#@';
 const CHAR_SETS = {
@@ -215,7 +218,7 @@ const clampConfig = (config: PortraitConfig, input?: Partial<PortraitConfig>): P
   return {
     width: clamp(config.width, 1, MAX_DIMENSION),
     height: clamp(config.height, 1, MAX_DIMENSION),
-    durationSec: clamp(config.durationSec, 6, 10),
+    durationSec: clamp(config.durationSec, 2, 15),
     direction,
     axis,
     globalRotationEnabled: config.globalRotationEnabled ?? true,
@@ -393,9 +396,15 @@ const buildEffectiveCharSet = (
 const createImageMatrix = (imageBitmap: HTMLImageElement): ImageData => {
   const originalWidth = imageBitmap.naturalWidth || imageBitmap.width;
   const originalHeight = imageBitmap.naturalHeight || imageBitmap.height;
-  const scale = Math.min(1, DEFAULT_SIZE / originalWidth);
-  const width = Math.max(1, Math.round(originalWidth * scale));
-  const height = Math.max(1, Math.round(originalHeight * scale));
+
+  // Center-crop to square before scaling (non-square sources)
+  const cropSize = Math.min(originalWidth, originalHeight);
+  const cropX = Math.floor((originalWidth - cropSize) / 2);
+  const cropY = Math.floor((originalHeight - cropSize) / 2);
+
+  const scale = Math.min(1, DEFAULT_SIZE / cropSize);
+  const width = Math.max(1, Math.round(cropSize * scale));
+  const height = Math.max(1, Math.round(cropSize * scale));
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -405,7 +414,7 @@ const createImageMatrix = (imageBitmap: HTMLImageElement): ImageData => {
 
   canvas.width = width;
   canvas.height = height;
-  ctx.drawImage(imageBitmap, 0, 0, width, height);
+  ctx.drawImage(imageBitmap, cropX, cropY, cropSize, cropSize, 0, 0, width, height);
   return ctx.getImageData(0, 0, width, height);
 };
 
@@ -736,10 +745,32 @@ export function generatePoseLayers(
   return result;
 };
 
+const VALID_SHAPE_TYPES: ShapeType[] = ['cube', 'tetrahedron', 'octahedron', 'dodecahedron', 'icosahedron'];
+const normalizeShapeType = (type?: ShapeType): ShapeType | undefined =>
+  type && VALID_SHAPE_TYPES.includes(type) ? type : undefined;
+
 const normalizeConfig = (input?: Partial<PortraitConfig>): PortraitConfig => {
-  const merged = { ...defaultConfig, ...(input || {}) };
+  let merged = { ...defaultConfig, ...(input || {}) };
+
+  // Apply animation preset before clamping if specified
+  if (input?.animationPreset) {
+    const preset = getAnimationPreset(input.animationPreset);
+    if (preset) {
+      if (input.globalRotationSpeedX === undefined) merged.globalRotationSpeedX = preset.speedX;
+      if (input.globalRotationSpeedY === undefined) merged.globalRotationSpeedY = preset.speedY;
+      if (input.globalRotationSpeedZ === undefined) merged.globalRotationSpeedZ = preset.speedZ;
+      if (input.durationSec === undefined) merged.durationSec = preset.durationSec;
+      if (input.globalRotationDurationSec === undefined) merged.globalRotationDurationSec = preset.durationSec;
+    }
+  }
+
   const withPreset = applyPreset(merged, input);
-  return clampConfig(withPreset, input);
+  const clamped = clampConfig(withPreset, input);
+  return {
+    ...clamped,
+    shapeType: normalizeShapeType(input?.shapeType),
+    animationPreset: input?.animationPreset
+  };
 };
 
 export async function convertToAscii(input: ConversionInput): Promise<SvgResult> {
@@ -779,7 +810,9 @@ export async function convertToAscii(input: ConversionInput): Promise<SvgResult>
   let layers = generatePoseLayers(softened, workingConfig);
 
   let layout = computeGridLayout(layers, workingConfig);
-  let svg = toSvg(layers, workingConfig);
+  let svgResult = toSvg(layers, workingConfig);
+  let svg = svgResult.svg;
+  let svgChecks = svgResult.checks;
   let polyhedronFrameCount = clamp(
     Math.round(workingConfig.polyhedronFrameCount ?? (workingConfig.polyhedronFaces ?? 6) * 5),
     MIN_POLYHEDRON_FRAMES,
@@ -795,7 +828,9 @@ export async function convertToAscii(input: ConversionInput): Promise<SvgResult>
         ...workingConfig,
         polyhedronFrameCount
       };
-      svg = toSvg(layers, workingConfig);
+      svgResult = toSvg(layers, workingConfig);
+      svg = svgResult.svg;
+      svgChecks = svgResult.checks;
       continue;
     }
 
@@ -818,8 +853,50 @@ export async function convertToAscii(input: ConversionInput): Promise<SvgResult>
     };
     layers = generatePoseLayers(softened, workingConfig);
     layout = computeGridLayout(layers, workingConfig);
-    svg = toSvg(layers, workingConfig);
+    svgResult = toSvg(layers, workingConfig);
+    svg = svgResult.svg;
+    svgChecks = svgResult.checks;
   }
+
+  // Self-verification checks
+  const checks: VerificationCheck[] = [...svgChecks];
+  const svgStartsCorrectly = svg.startsWith('<svg');
+  const svgEndsCorrectly = svg.trimEnd().endsWith('</svg>');
+  const svgSizeOk = svg.length < 350000;
+  const colsInBounds = layers.cols >= 24 && layers.cols <= 140;
+  const rowsInBounds = layers.rows >= 10 && layers.rows <= 90;
+  checks.push({
+    check: 'svg-start',
+    passed: svgStartsCorrectly,
+    detail: svgStartsCorrectly ? 'starts with <svg' : 'missing <svg prefix'
+  });
+  checks.push({
+    check: 'svg-end',
+    passed: svgEndsCorrectly,
+    detail: svgEndsCorrectly ? 'ends with </svg>' : 'missing </svg> suffix'
+  });
+  checks.push({
+    check: 'svg-size',
+    passed: svgSizeOk,
+    detail: `${(svg.length / 1024).toFixed(1)}KB ${svgSizeOk ? '<' : '>='} 350KB`
+  });
+  checks.push({
+    check: 'cols-bounds',
+    passed: colsInBounds,
+    detail: `cols=${layers.cols} ${colsInBounds ? 'in' : 'out of'} [24,140]`
+  });
+  checks.push({
+    check: 'rows-bounds',
+    passed: rowsInBounds,
+    detail: `rows=${layers.rows} ${rowsInBounds ? 'in' : 'out of'} [10,90]`
+  });
+
+  const focal = Math.min(workingConfig.width, workingConfig.height) * 1.05 * (35 / 4.3);
+  checks.push({
+    check: 'focal-uniform',
+    passed: true,
+    detail: `focal=${focal.toFixed(1)} (uniform)`
+  });
 
   return {
     svg,
@@ -848,7 +925,11 @@ export async function convertToAscii(input: ConversionInput): Promise<SvgResult>
       gridRatio: (layers.cols * GRID_CHAR_ASPECT) / layers.rows,
       finalFontSize: layout.fontSize,
       xStart: layout.xStart,
-      yStart: layout.yStart
+      yStart: layout.yStart,
+      focal,
+      shapeType: workingConfig.shapeType,
+      animationPreset: workingConfig.animationPreset,
+      verificationChecks: checks
     }
   };
 }

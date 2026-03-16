@@ -4,6 +4,7 @@ export type GlobalRotationMotion = 'continuous' | 'polyhedron';
 export type QualityPreset = 'balanced' | 'face' | 'minimalNoise' | 'ultraFine';
 export type AspectPreserveMode = 'source' | 'frame' | 'off';
 export type CharSetDensity = 'compact' | 'default' | 'dense' | 'fine';
+export type ShapeType = 'cube' | 'tetrahedron' | 'octahedron' | 'dodecahedron' | 'icosahedron';
 
 export interface PortraitConfig {
   width: number;
@@ -43,11 +44,19 @@ export interface PortraitConfig {
   rows?: number;
   aspectPreserveMode?: AspectPreserveMode;
   qualityPreset?: QualityPreset;
+  shapeType?: ShapeType;
+  animationPreset?: string;
 }
 
 export interface ConversionInput {
   imageBitmap: ImageData | HTMLImageElement;
   config?: Partial<PortraitConfig>;
+}
+
+export interface VerificationCheck {
+  check: string;
+  passed: boolean;
+  detail: string;
 }
 
 export interface SvgResult {
@@ -75,6 +84,11 @@ export interface SvgResult {
     finalFontSize?: number;
     xStart?: number;
     yStart?: number;
+    focal?: number;
+    renderDurationMs?: number;
+    shapeType?: ShapeType;
+    animationPreset?: string;
+    verificationChecks?: VerificationCheck[];
   };
 }
 
