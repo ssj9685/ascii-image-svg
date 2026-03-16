@@ -1,0 +1,39 @@
+#!/bin/sh
+
+set -e
+
+msg_file="$1"
+first_line=""
+
+while IFS= read -r line; do
+  case "$line" in
+    ""|"#"*)
+      ;;
+    *)
+      first_line="$line"
+      break
+      ;;
+  esac
+done < "$msg_file"
+
+if [ -z "$first_line" ]; then
+  echo "❌ 커밋 메시지를 입력해 주세요."
+  exit 1
+fi
+
+case "$first_line" in
+  Merge\ *)
+    exit 0
+    ;;
+esac
+
+if ! printf '%s\n' "$first_line" | grep -Eq '^(feat|fix|docs|refactor|perf|test|chore|build|ci|revert|style)(\([A-Za-z0-9._/-]+\))?: .{1,120}$'; then
+  echo "❌ 커밋 메시지 형식이 맞지 않습니다."
+  echo "예시: feat: add ascii row clamp option"
+  echo "예시(스코프): fix(renderer): handle zero-size input"
+  echo "허용 타입: feat, fix, docs, refactor, perf, test, chore, build, ci, revert, style"
+  echo "형식: <type>(<scope>): <short summary>"
+  exit 1
+fi
+
+exit 0

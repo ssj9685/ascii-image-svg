@@ -10,7 +10,8 @@
     "dev": "npm run dev -w apps/web",
     "build": "npm run build -w packages/core && npm run build -w apps/web",
     "check:web": "npm run check -w apps/web",
-    "test:e2e": "npm run test:e2e -w apps/web"
+    "test:e2e": "npm run test:e2e -w apps/web",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "@types/node": "^22.19.13",

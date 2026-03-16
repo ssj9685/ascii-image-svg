@@ -28,6 +28,31 @@ npm run dev
 npm run build
 ```
 
+## Commit Convention
+
+커밋은 `Conventional Commits` 형식을 사용합니다. 형식을 지키지 않으면 커밋이 차단됩니다.
+
+형식:
+
+```bash
+<type>(<scope>): <short summary>
+```
+
+허용 타입:
+`feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `chore`, `build`, `ci`, `revert`, `style`
+
+예시:
+- `feat(canvas): add ascii canvas scaler`
+- `fix(renderer): handle zero-size input`
+
+또한 한 커밋은 하나의 논리적 목적(기능 추가, 버그 수정, 리팩터링, 문서 변경 등)으로 좁혀서 작성하고, 다른 성격의 변경은 분리해 커밋합니다.
+
+훅 적용:
+
+```bash
+npm run hooks:install
+```
+
 ## README 호환 출력 (SVG + GIF)
 
 이 프로젝트는 기본적으로 애니메이션 SVG(SMIL)를 생성합니다.  
