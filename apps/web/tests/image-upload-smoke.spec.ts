@@ -943,7 +943,8 @@ test.describe('Image upload smoke', () => {
       expect(Number.isFinite(face.maxStretch)).toBeTruthy();
       expect(Number.isFinite(face.maxAnisotropy)).toBeTruthy();
       expect(face.maxStretch).toBeGreaterThan(0);
-      expect(face.maxAnisotropy).toBeLessThan(2000);
+      // With uniform focal, anisotropy is well-controlled.
+      expect(face.maxAnisotropy).toBeLessThan(100);
     }
 
     expect(opacityValues.length).toBeGreaterThan(0);
@@ -1039,15 +1040,18 @@ test.describe('Image upload smoke', () => {
       '#invert',
       '#grayscaleMode',
       '#advancedControls',
-      '#globalRotationEnabled',
-      '#speedX',
-      '#speedY',
-      '#speedZ'
+      '#globalRotationEnabled'
     ];
 
     for (const id of removedIds) {
       await expect(page.locator(id)).toHaveCount(0);
     }
+
+    // Equalizer sliders should be present
+    await expect(page.locator('#speedX')).toHaveCount(1);
+    await expect(page.locator('#speedY')).toHaveCount(1);
+    await expect(page.locator('#speedZ')).toHaveCount(1);
+    await expect(page.locator('#eqDuration')).toHaveCount(1);
 
     await expect(page.locator('#previewSvgOutput')).toHaveCount(1);
     await expect(page.locator('#downloadGifBtn')).toHaveCount(1);

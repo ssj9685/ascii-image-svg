@@ -79,21 +79,23 @@ test.describe('Cube constant-speed rotation monitoring', () => {
   });
 
   /**
-   * REQUIREMENT 2: No xyz speed controls in UI
+   * REQUIREMENT 2: Speed controls exist as equalizer sliders, no rotation checkbox
    */
-  test('speed controls are removed from UI', async ({ page }) => {
+  test('speed controls exist as equalizer sliders', async ({ page }) => {
     await page.goto('/');
 
     const controls = await page.evaluate(() => ({
       speedX: !!document.getElementById('speedX'),
       speedY: !!document.getElementById('speedY'),
       speedZ: !!document.getElementById('speedZ'),
+      eqDuration: !!document.getElementById('eqDuration'),
       rotationCheckbox: !!document.getElementById('globalRotationEnabled')
     }));
 
-    expect(controls.speedX).toBe(false);
-    expect(controls.speedY).toBe(false);
-    expect(controls.speedZ).toBe(false);
+    expect(controls.speedX).toBe(true);
+    expect(controls.speedY).toBe(true);
+    expect(controls.speedZ).toBe(true);
+    expect(controls.eqDuration).toBe(true);
     expect(controls.rotationCheckbox).toBe(false);
   });
 

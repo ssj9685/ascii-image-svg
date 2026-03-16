@@ -225,6 +225,8 @@ test.describe('Cube alignment verification', () => {
     console.log('================================');
 
     expect(alignment.faceCount).toBe(6);
+    // With uniform focal = min(w,h) * FOCAL_SCALE, the affine approximation
+    // residual is low because the projection is isotropic.
     expect(alignment.maxVisibleError).toBeLessThan(2);
   });
 });
